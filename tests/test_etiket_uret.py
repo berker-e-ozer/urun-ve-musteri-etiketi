@@ -75,8 +75,10 @@ class EtiketUretTesti(unittest.TestCase):
         self.assertEqual(metinler(e)[0], "<script>x</script>")
 
     def test_etiket_bas_imza(self):
+        s.init_schema()
         sonuc = s.etiket_bas("^XA^XZ", "shopify:1001", "urun", 1)
         self.assertTrue(sonuc["ok"])
+        self.assertIsInstance(sonuc["is_id"], int)
 
 
 if __name__ == "__main__":

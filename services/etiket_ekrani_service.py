@@ -5,7 +5,7 @@ import re
 import sqlite3
 import textwrap
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 KLASOR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -47,6 +47,26 @@ def init_schema():
                 adet INTEGER NOT NULL,
                 kullanici TEXT NOT NULL,
                 zaman TEXT NOT NULL
+            )"""
+        )
+        b.execute(
+            """CREATE TABLE IF NOT EXISTS baski_kuyrugu (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                anahtar TEXT NOT NULL,
+                tur TEXT NOT NULL,
+                zpl TEXT NOT NULL,
+                adet INTEGER NOT NULL,
+                durum TEXT NOT NULL,
+                hata_mesaji TEXT NOT NULL DEFAULT '',
+                kullanici TEXT NOT NULL,
+                zaman TEXT NOT NULL,
+                guncelleme TEXT NOT NULL
+            )"""
+        )
+        b.execute(
+            """CREATE TABLE IF NOT EXISTS kopru_durumu (
+                id INTEGER PRIMARY KEY,
+                son_gorulme TEXT NOT NULL
             )"""
         )
 
@@ -211,6 +231,76 @@ def zpl_uret(etiket):
     return "\n".join(parcalar)
 
 
+# ---- Baski kuyrugu (dukkan bilgisayarindaki yazici koprusu icin) ----
+
+KUYRUK_ZAMAN_ASIMI_SANIYE = 60
+
+
+def _utc(saniye_once=0):
+    return (datetime.now(timezone.utc) - timedelta(seconds=saniye_once)).isoformat(timespec="seconds")
+
+
+def kuyruga_ekle(zpl, anahtar, tur, adet, kullanici="test"):
+    simdi_ = simdi()
+    with baglanti_al() as b:
+        imle = b.execute(
+            "INSERT INTO baski_kuyrugu (anahtar, tur, zpl, adet, durum, kullanici, zaman, guncelleme) "
+            "VALUES (?, ?, ?, ?, 'bekliyor', ?, ?, ?)",
+            (anahtar, tur, zpl, adet, kullanici, simdi_, simdi_),
+        )
+        return imle.lastrowid
+
+
+def siradaki_isi_al():
+    """Siradaki isi tek adimda 'bekliyor' -> 'basiliyor' yapip verir; 3 isci ayni isi almaz.
+    60 sn'den uzun suredir 'basiliyor' kalan is (kopru coktu) tekrar siraya doner."""
+    with baglanti_al() as b:
+        b.execute(
+            "UPDATE baski_kuyrugu SET durum = 'bekliyor' WHERE durum = 'basiliyor' AND guncelleme < ?",
+            (_utc(KUYRUK_ZAMAN_ASIMI_SANIYE),),
+        )
+        satir = b.execute(
+            "UPDATE baski_kuyrugu SET durum = 'basiliyor', guncelleme = ? "
+            "WHERE id = (SELECT id FROM baski_kuyrugu WHERE durum = 'bekliyor' ORDER BY id LIMIT 1) "
+            "RETURNING id, zpl, anahtar, tur, adet",
+            (_utc(),),
+        ).fetchone()
+    if satir is None:
+        return None
+    return {"id": satir[0], "zpl": satir[1], "anahtar": satir[2], "tur": satir[3], "adet": satir[4]}
+
+
+def is_sonucu_yaz(is_id, ok, hata=""):
+    with baglanti_al() as b:
+        b.execute(
+            "UPDATE baski_kuyrugu SET durum = ?, hata_mesaji = ?, guncelleme = ? WHERE id = ?",
+            ("basildi" if ok else "hata", "" if ok else str(hata or "Bilinmeyen yazıcı hatası"), _utc(), is_id),
+        )
+
+
+def is_durumu(is_id):
+    with baglanti_al() as b:
+        satir = b.execute("SELECT durum, hata_mesaji FROM baski_kuyrugu WHERE id = ?", (is_id,)).fetchone()
+    if satir is None:
+        return None
+    return {"durum": satir[0], "hata_mesaji": satir[1]}
+
+
+def kopru_goruldu():
+    with baglanti_al() as b:
+        b.execute(
+            "INSERT INTO kopru_durumu (id, son_gorulme) VALUES (1, ?) "
+            "ON CONFLICT(id) DO UPDATE SET son_gorulme = excluded.son_gorulme",
+            (_utc(),),
+        )
+
+
+def kopru_bagli_mi(saniye=15):
+    with baglanti_al() as b:
+        satir = b.execute("SELECT son_gorulme FROM kopru_durumu WHERE id = 1").fetchone()
+    return bool(satir) and satir[0] >= _utc(saniye)
+
+
 def etiket_bas(zpl, anahtar, tur, adet=1, kullanici="test"):
-    """Gecici: Task 4b'de baski kuyruguna yazacak."""
-    return {"ok": True}
+    """Etiketi baski kuyruguna yazar; dukkandaki kopru programi alip yaziciya basar."""
+    return {"ok": True, "is_id": kuyruga_ekle(zpl, anahtar, tur, adet, kullanici)}
