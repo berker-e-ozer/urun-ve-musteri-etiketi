@@ -81,3 +81,47 @@ Site dışarıdan dükkan PC'sine bağlanmaz; köprü siteye bağlanır (port a�
 - Yeni **Task 4b**: kuyruk tabloları + köprü uçları + durum ucu.
 - Yeni **Task 5b**: ekranda durum gösterimi ve köprü uyarısı.
 - Yeni **Task 7**: `yazici_koprusu/` programı + testleri + Windows kurulum README'si.
+
+## REVİZYON 3: Etiket görünümü (font, punto, kalın, hizalama) — resim olarak basım
+
+**Context:** Şu an yazı tipi/boyut kodda sabit; önizleme Arial, yazıcı Zebra font 0 bastığı için ekranla çıktı birebir uyuşmuyor; sığmayan metin sessizce "..." ile kesiliyor (CLAUDE.md "hiçbir şey sessizce başarısız olmasın" kuralına aykırı, adres kesilmesi kolide en kötü hata). Kullanıcı kararları: etiket **resim olarak** basılsın; ayarlar: **Küçük/Normal/Büyük + isteğe bağlı punto**, **kalın aç/kapa**, **sola / ortala / iki yana yasla**.
+
+### Mimari değişikliği
+```
+Tarayıcı: metni seçili font/punto/kalın/hizalamayla canvas'a çizer (464x320 nokta = 58x40 mm @203 dpi)
+  -> 1-bit siyah/beyaz bitmap (bayt dizisi, base64)
+  -> Önizleme = aynı canvas (basılanla birebir)
+  -> "Yazdır (tarayıcı)": aynı bitmap 58x40 mm resim olarak yazdırılır
+  -> "Yazıcıya gönder": sunucu bitmap'i ZPL ^GFA'ya çevirip baskı kuyruğuna yazar (köprü aynı kalır)
+```
+Metin→ZPL üretimi (`urun_etiketleri_olustur`, `koli_etiketi_olustur`, `zpl_uret`, `_yerlestir`) kalkar; tek yol: bitmap. `^CI28`/Türkçe karakter riski biter (harfler resimde).
+
+### Ayarlar (ekranda, etiket sekmesinin üstünde)
+- **Yazı tipi:** Normal (Noto Sans) / Dar (Noto Sans Condensed; uzun adresler için). Font dosyaları `static/fonts/` içine (OFL lisanslı, Türkçe karakter destekli; her cihazda aynı çıktı için sunucudan yüklenir; kod/daktilo fontu yok). Yeni kütüphane değil, varlık dosyası.
+- **Boyut:** Küçük / Normal / Büyük / Özel. Başlangıç değerleri (ilk gerçek basımda ayarlanır): taban punto 8 / 10 / 13; Özel'de 6–40 punto kutusu. Satırlar tabana oranlı: ürün etiketi ad ×1.0, gramaj ×1.6; koli etiketi ad ×1.2, adres ×1.0, telefon ×1.1. (1 punto ≈ 2,82 nokta @203 dpi; 6 punto altı basılmaz.)
+- **Kalın:** aç/kapa (gerçek bold yüz, 700). Etiket türüne göre varsayılan: ürün adı ve gramaj kalın, adres normal, ad kalın.
+- **Hizalama:** Sola / Ortala / İki yana yasla (iki yana yasla: kaydırılan paragrafın son satırı hariç satırlar kelime aralığı açılarak her iki kenara yaslanır; tek satırlık metin sola yaslı kalır).
+- **Varsayılanlar:** yeni tablo `etiket_ayarlari(tur, ayar_json, kullanici, zaman)` (ürün/koli için ayrı; telefondan da aynı ayar gelsin diye sunucuda). Uçlar: `GET/POST /api/etiket-ekrani/ayarlar`. "Varsayılan olarak kaydet" düğmesi; ayar değişikliği yalnız o basım için de geçerli olur.
+
+### Sığmama davranışı (sessiz kesme kalkar)
+Metin seçilen punto ile sığmazsa önce otomatik küçülür (alt sınır 7 punto); hâlâ sığmazsa önizlemede kırmızı çerçeve + "Metin etikete sığmıyor: yazıyı kısaltın veya boyutu küçültün" gösterilir ve **bu etiket için basım düğmeleri kilitlenir** (yanlış/eksik adres basılmaz).
+
+### Dosyalar
+- `static/etiket_yerlesim.js` (yeni, saf mantık, DOM yok): `satirlaraBol(metin, olc, genislik)`, `sigdir(parcalar, ayar, olc) -> {satirlar, sigdi, punto}`, `iki_yana_yasla(...)`; ölçüm fonksiyonu dışarıdan verilir (testte sahte ölçer, canvas'ta `measureText`). Hem tarayıcıda hem `node --test` altında çalışır (UMD).
+- `static/etiket_ekrani.js`: ayar paneli, canvas çizimi, eşikleme (siyah/beyaz, anti-alias eşiği %50), bitmap paketleme (satır başına 58 bayt, 320 satır = 18560 bayt), tarayıcı yazdırma bitmap'ten, durum yoklaması aynı.
+- `services/etiket_ekrani_service.py`: `bitmap_zpl_uret(bitmap_b64: str, kopya: int) -> str` (boyut != 18560 bayt ise `ValueError("Etiket resmi beklenen boyutta değil")`; `^XA^PW464^LL320^FO0,0^GFA,18560,18560,58,<HEX>^FS^PQ<kopya>^XZ`), `ayar_getir(tur)`, `ayar_kaydet(tur, ayar)` (alan doğrulama: punto 6–40, hizalama/yazı tipi listeden), tablo `etiket_ayarlari` `init_schema()` içinde. Kuyruk, köprü, ayrıştırıcı aynen kalır.
+- `routes_etiket_ekrani.py`: `/onizleme` kalkar; `/bas` gövdesi `{anahtar, tur, etiketler: [{ozet, bitmap, kopya}]}` (aynı etiketten adet için tek bitmap + `kopya`; adet < 1 → 400 Türkçe); `/ayarlar` uçları eklenir.
+- `templates/etiket_ekrani.html`: ayar paneli (mobilde sığan, ≥44 px düğmeler, ≥16 px giriş), `<canvas>` önizleme.
+- Testler güncellenir: `tests/test_etiket_uret.py` yerine `tests/test_bitmap_zpl.py` + `tests/test_ayarlar.py`; `tests/test_rotalar.py` yeni `/bas` gövdesine; `tests/test_yerlesim.js` (`node --test`, node yeni paket gerektirmez).
+
+### Doğrulama
+- `python -m unittest discover tests` ve `node --test tests/test_yerlesim.js` yeşil.
+- Birim: kalın aç → aynı metinde daha çok siyah piksel; ortala → sol/sağ boşluk eşit (±1 nokta); iki yana yasla → birden fazla satırlı metinde ara satırların ilk ve son mürekkep sütunu kenar boşluğuna eşit, son satır sola yaslı; punto 6 altı ve 40 üstü reddedilir; sığmayan metin `sigdi: false`; bitmap tam 18560 bayt; ZPL `^GFA,18560,18560,58`; yanlış boyutlu bitmap 400.
+- Playwright: önizleme canvas'ı ile `/bas`'a giden bitmap piksel piksel aynı; Türkçe harfli ad (ğ ş ı İ ç ö ü) resimde dolu; sığmayan adres → kırmızı uyarı + düğmeler kilitli; her ayar değişikliğinde 390 px'te yatay kaydırma yok, açık/koyu tema; "Varsayılan olarak kaydet" sayfa yenilenince korunur.
+- Gerçek ZD220 (kullanıcı): 58x40'a punto okunurluğu (8/10/13 ayarı), kenar boşlukları, baskı hızı (resim ~1-2 sn/etiket).
+
+### Riskler / kararlar (benim)
+- Resim basımı ZPL metinden yavaş; 58x40'ta kabul edilebilir.
+- Font dosyası eklemek yeni varlık: Noto Sans ailesi (OFL). Onay istemezsen sistem fontuna düşülür ama cihazdan cihaza farklı çıkar; önermiyorum.
+- Ayarlar sunucuda paylaşımlı; kimin değiştirdiği `kullanici` (şimdilik "test") ve `zaman` ile kayıtlı.
+- Gramaj/ad oranları ve punto başlangıç değerleri tahmin; ilk basımdan sonra tek yerde (`etiket_yerlesim.js` sabitleri) ayarlanır.
