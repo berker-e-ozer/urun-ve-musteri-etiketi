@@ -1,7 +1,7 @@
 # Etiket Ekranı
 
-Siparişten ürün adı + gramaj etiketi, koli için Ad Soyad / Adres / Telefon etiketi basar; WhatsApp'tan gelen
-dağınık alıcı bilgisini düzenli hâle getirir. Etiket: Zebra ZD220, **58x40 mm** (203 dpi). Etiket tarayıcıda **resim olarak** çizilir; önizlemedeki resim yazıcıya giden ve
+Siparişten ürün adı + gramaj etiketi, koli için Ad Soyad / Adres / Telefon etiketi basar; dükkandan alınıp başkasına gönderilen siparişlerin
+dağınık (WhatsApp vb.) alıcı bilgisini düzenli hâle getirir. Etiket: Zebra ZD220, **58x40 mm** (203 dpi). Etiket tarayıcıda **resim olarak** çizilir; önizlemedeki resim yazıcıya giden ve
 tarayıcıdan yazdırılan resimle aynıdır.
 
 ## Yerelde çalıştırma

@@ -445,13 +445,12 @@
     });
   }
 
-  // ---- WhatsApp ----
+  // ---- Manuel musteri bilgisi (dagitik mesajdan doldurma dahil) ----
   function whatsappDuzenle() {
     return istek('/api/etiket-ekrani/ayristir', { metin: $('wa-metin').value }).then(function (v) {
       $('wa-ad').value = v.ad_soyad;
       $('wa-adres').value = v.adres;
       $('wa-telefon').value = v.telefon;
-      $('wa-sonuc').classList.remove('hidden');
     });
   }
 
