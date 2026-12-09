@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sqlite3
+import textwrap
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
@@ -124,3 +125,92 @@ def alici_metnini_ayristir(metin):
         else:
             adres_parcalari.append(satir)
     return {"ad_soyad": ad, "adres": " ".join(adres_parcalari), "telefon": telefon}
+
+
+# ---- Etiket uretimi ve ZPL ----
+
+ETIKET_GENISLIK_MM = 58
+ETIKET_YUKSEKLIK_MM = 40
+NOKTA_MM = 8  # 203 dpi: 1 mm = ~8 nokta
+GENISLIK_NOKTA = ETIKET_GENISLIK_MM * NOKTA_MM
+YUKSEKLIK_NOKTA = ETIKET_YUKSEKLIK_MM * NOKTA_MM
+KENAR = 16
+SATIR_ARASI = 6
+
+
+def _temizle(metin):
+    """ZPL'i bozan karakterleri (^ ~ ve kontrol karakterleri) atar."""
+    metin = "".join(k for k in str(metin) if k not in "^~" and (k >= " " or k == "\t"))
+    return re.sub(r"\s+", " ", metin).strip()
+
+
+def _yerlestir(parcalar):
+    """parcalar: [(metin, yukseklik, en_cok_karakter)] -> satir listesi.
+    Uzun metni satirlara boler; etikete sigmayani '...' ile keser."""
+    satirlar = []
+    y = KENAR
+    alt_sinir = YUKSEKLIK_NOKTA - KENAR
+    for metin, yukseklik, kar in parcalar:
+        metin = _temizle(metin)
+        if not metin:
+            continue
+        for parca in textwrap.wrap(metin, width=kar, break_long_words=True) or [""]:
+            if y + yukseklik > alt_sinir:
+                if satirlar and not satirlar[-1]["metin"].endswith("..."):
+                    onceki = satirlar[-1]["metin"]
+                    satirlar[-1]["metin"] = onceki[: max(0, len(onceki) - 3)].rstrip() + "..."
+                return satirlar
+            satirlar.append({"metin": parca, "yukseklik": yukseklik, "y": y})
+            y += yukseklik + SATIR_ARASI
+    return satirlar
+
+
+def _adet_dogrula(adet):
+    if isinstance(adet, bool) or not isinstance(adet, int):
+        if isinstance(adet, str) and adet.strip().isdigit():
+            adet = int(adet.strip())
+        else:
+            raise ValueError("Adet 1 veya daha büyük bir sayı olmalı")
+    if adet < 1:
+        raise ValueError("Adet 1 veya daha büyük bir sayı olmalı")
+    return adet
+
+
+def urun_etiketleri_olustur(kalemler):
+    """kalemler: [{ad, gramaj, adet}] -> adet kadar urun etiketi."""
+    if not kalemler:
+        raise ValueError("Etiket için en az bir ürün seçin")
+    etiketler = []
+    for kalem in kalemler:
+        ad = _temizle(kalem.get("ad") or "")
+        gramaj = _temizle(kalem.get("gramaj") or "")
+        if not ad:
+            raise ValueError("Ürün adı boş olamaz")
+        adet = _adet_dogrula(kalem.get("adet"))
+        satirlar = _yerlestir([(ad, 38, 22), (gramaj, 64, 14)])
+        for _ in range(adet):
+            etiketler.append({"tur": "urun", "satirlar": [dict(x) for x in satirlar]})
+    return etiketler
+
+
+def koli_etiketi_olustur(ad_soyad, adres, telefon):
+    if not any(_temizle(x or "") for x in (ad_soyad, adres, telefon)):
+        raise ValueError("Koli etiketi için en az bir bilgi girin")
+    satirlar = _yerlestir([(ad_soyad or "", 34, 24), (adres or "", 28, 28), (telefon or "", 32, 20)])
+    return {"tur": "koli", "satirlar": satirlar}
+
+
+def zpl_uret(etiket):
+    """Etiketi Zebra ZPL komutuna cevirir (UTF-8, ^CI28)."""
+    parcalar = ["^XA", "^CI28", "^PW%d" % GENISLIK_NOKTA, "^LL%d" % YUKSEKLIK_NOKTA, "^LH0,0"]
+    for s in etiket["satirlar"]:
+        parcalar.append(
+            "^FO%d,%d^A0N,%d,%d^FD%s^FS" % (KENAR, s["y"], s["yukseklik"], s["yukseklik"], _temizle(s["metin"]))
+        )
+    parcalar.append("^XZ")
+    return "\n".join(parcalar)
+
+
+def etiket_bas(zpl, anahtar, tur, adet=1, kullanici="test"):
+    """Gecici: Task 4b'de baski kuyruguna yazacak."""
+    return {"ok": True}
