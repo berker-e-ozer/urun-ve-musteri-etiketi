@@ -1,3 +1,4 @@
+import base64
 import os
 import tempfile
 import unittest
@@ -96,8 +97,9 @@ class KuyrukTesti(unittest.TestCase):
 
     def test_uctan_uca_http(self):
         r = self.istemci.post("/api/etiket-ekrani/bas", json={
-            "anahtar": "shopify:55", "tur": "koli", "ad_soyad": "Ali Veli", "adres": "Örnek Sok. 1", "telefon": ""})
-        is_id = r.get_json()["is_id"]
+            "anahtar": "shopify:55", "tur": "koli",
+            "etiketler": [{"ozet": "Ali Veli", "bitmap": base64.b64encode(bytes(18560)).decode(), "kopya": 1}]})
+        is_id = r.get_json()["is_idleri"][0]
         d = self.istemci.get("/api/etiket-ekrani/is/%d" % is_id).get_json()
         self.assertEqual(d["durum"], "bekliyor")
         self.assertFalse(d["kopru_bagli"])

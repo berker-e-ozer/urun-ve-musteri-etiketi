@@ -21,15 +21,6 @@ def _govde():
     return veri
 
 
-def _etiketleri_hazirla(veri):
-    tur = veri.get("tur")
-    if tur == "urun":
-        return servis.urun_etiketleri_olustur(veri.get("kalemler") or [])
-    if tur == "koli":
-        return [servis.koli_etiketi_olustur(veri.get("ad_soyad"), veri.get("adres"), veri.get("telefon"))]
-    raise ValueError("Etiket türü 'urun' veya 'koli' olmalı")
-
-
 @bp.errorhandler(ValueError)
 def _deger_hatasi(h):
     return _hata(str(h), 400)
@@ -58,24 +49,41 @@ def ayristir():
     return jsonify(servis.alici_metnini_ayristir(veri.get("metin") or ""))
 
 
-@bp.post("/api/etiket-ekrani/onizleme")
-def onizleme():
-    etiketler = _etiketleri_hazirla(_govde())
-    return jsonify({"etiketler": etiketler, "zpl": [servis.zpl_uret(e) for e in etiketler]})
-
-
 @bp.post("/api/etiket-ekrani/bas")
 def bas():
     veri = _govde()
     anahtar = str(veri.get("anahtar") or "").strip()
     if not anahtar:
         raise ValueError("Sipariş anahtarı eksik")
-    etiketler = _etiketleri_hazirla(veri)
-    zpl = "\n".join(servis.zpl_uret(e) for e in etiketler)
-    ozet = " / ".join(s["metin"] for s in etiketler[0]["satirlar"])
-    sonuc = servis.etiket_bas(zpl, anahtar, veri["tur"], len(etiketler))
-    servis.basim_kaydet(anahtar, veri["tur"], ozet, len(etiketler))
-    return jsonify({**sonuc, "adet": len(etiketler)})
+    tur = veri.get("tur")
+    if tur not in ("urun", "koli"):
+        raise ValueError("Etiket türü 'urun' veya 'koli' olmalı")
+    etiketler = veri.get("etiketler")
+    if not isinstance(etiketler, list) or not etiketler:
+        raise ValueError("Basılacak etiket yok")
+    # Once hepsini dogrula, sonra yaz: hata varsa kuyruga hicbir sey girmez.
+    hazir = []
+    for e in etiketler:
+        if not isinstance(e, dict):
+            raise ValueError("Etiket bilgisi hatalı")
+        kopya = servis.adet_dogrula(e.get("kopya"))
+        hazir.append((str(e.get("ozet") or "").strip(), servis.bitmap_zpl_uret(e.get("bitmap"), kopya), kopya))
+    is_idleri = []
+    for ozet, zpl, kopya in hazir:
+        is_idleri.append(servis.etiket_bas(zpl, anahtar, tur, kopya)["is_id"])
+        servis.basim_kaydet(anahtar, tur, ozet, kopya)
+    return jsonify({"ok": True, "adet": sum(h[2] for h in hazir), "is_idleri": is_idleri})
+
+
+@bp.get("/api/etiket-ekrani/ayarlar")
+def ayarlar_getir():
+    return jsonify({tur: servis.ayar_getir(tur) for tur in servis.TURLER})
+
+
+@bp.post("/api/etiket-ekrani/ayarlar")
+def ayarlar_kaydet():
+    veri = _govde()
+    return jsonify(servis.ayar_kaydet(veri.get("tur"), veri.get("ayar")))
 
 
 # ---- Yazici koprusu uclari (dukkan bilgisayarindaki program cagirir) ----

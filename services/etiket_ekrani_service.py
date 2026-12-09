@@ -1,9 +1,10 @@
 """Etiket ekrani: butun is mantigi ve SQL burada."""
+import base64
+import binascii
 import json
 import os
 import re
 import sqlite3
-import textwrap
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -61,6 +62,14 @@ def init_schema():
                 kullanici TEXT NOT NULL,
                 zaman TEXT NOT NULL,
                 guncelleme TEXT NOT NULL
+            )"""
+        )
+        b.execute(
+            """CREATE TABLE IF NOT EXISTS etiket_ayarlari (
+                tur TEXT PRIMARY KEY,
+                ayar_json TEXT NOT NULL,
+                kullanici TEXT NOT NULL,
+                zaman TEXT NOT NULL
             )"""
         )
         b.execute(
@@ -147,88 +156,106 @@ def alici_metnini_ayristir(metin):
     return {"ad_soyad": ad, "adres": " ".join(adres_parcalari), "telefon": telefon}
 
 
-# ---- Etiket uretimi ve ZPL ----
+# ---- Etiket resmi (bitmap) ve ZPL ----
 
 ETIKET_GENISLIK_MM = 58
 ETIKET_YUKSEKLIK_MM = 40
 NOKTA_MM = 8  # 203 dpi: 1 mm = ~8 nokta
-GENISLIK_NOKTA = ETIKET_GENISLIK_MM * NOKTA_MM
-YUKSEKLIK_NOKTA = ETIKET_YUKSEKLIK_MM * NOKTA_MM
-KENAR = 16
-SATIR_ARASI = 6
+GENISLIK_NOKTA = ETIKET_GENISLIK_MM * NOKTA_MM      # 464
+YUKSEKLIK_NOKTA = ETIKET_YUKSEKLIK_MM * NOKTA_MM    # 320
+SATIR_BAYT = GENISLIK_NOKTA // 8                    # 58
+BITMAP_BAYT = SATIR_BAYT * YUKSEKLIK_NOKTA          # 18560
+EN_COK_KOPYA = 200
 
 
-def _temizle(metin):
-    """ZPL'i bozan karakterleri (^ ~ ve kontrol karakterleri) atar."""
-    metin = "".join(k for k in str(metin) if k not in "^~" and (k >= " " or k == "\t"))
-    return re.sub(r"\s+", " ", metin).strip()
-
-
-def _yerlestir(parcalar):
-    """parcalar: [(metin, yukseklik, en_cok_karakter)] -> satir listesi.
-    Uzun metni satirlara boler; etikete sigmayani '...' ile keser."""
-    satirlar = []
-    y = KENAR
-    alt_sinir = YUKSEKLIK_NOKTA - KENAR
-    for metin, yukseklik, kar in parcalar:
-        metin = _temizle(metin)
-        if not metin:
-            continue
-        for parca in textwrap.wrap(metin, width=kar, break_long_words=True) or [""]:
-            if y + yukseklik > alt_sinir:
-                if satirlar and not satirlar[-1]["metin"].endswith("..."):
-                    onceki = satirlar[-1]["metin"]
-                    satirlar[-1]["metin"] = onceki[: max(0, len(onceki) - 3)].rstrip() + "..."
-                return satirlar
-            satirlar.append({"metin": parca, "yukseklik": yukseklik, "y": y})
-            y += yukseklik + SATIR_ARASI
-    return satirlar
-
-
-def _adet_dogrula(adet):
-    if isinstance(adet, bool) or not isinstance(adet, int):
-        if isinstance(adet, str) and adet.strip().isdigit():
-            adet = int(adet.strip())
-        else:
-            raise ValueError("Adet 1 veya daha büyük bir sayı olmalı")
-    if adet < 1:
+def adet_dogrula(adet):
+    if isinstance(adet, bool) or not isinstance(adet, int) or adet < 1:
         raise ValueError("Adet 1 veya daha büyük bir sayı olmalı")
+    if adet > EN_COK_KOPYA:
+        raise ValueError("Adet çok büyük (en fazla %d)" % EN_COK_KOPYA)
     return adet
 
 
-def urun_etiketleri_olustur(kalemler):
-    """kalemler: [{ad, gramaj, adet}] -> adet kadar urun etiketi."""
-    if not kalemler:
-        raise ValueError("Etiket için en az bir ürün seçin")
-    etiketler = []
-    for kalem in kalemler:
-        ad = _temizle(kalem.get("ad") or "")
-        gramaj = _temizle(kalem.get("gramaj") or "")
-        if not ad:
-            raise ValueError("Ürün adı boş olamaz")
-        adet = _adet_dogrula(kalem.get("adet"))
-        satirlar = _yerlestir([(ad, 46, 18), (gramaj, 80, 9)])
-        for _ in range(adet):
-            etiketler.append({"tur": "urun", "satirlar": [dict(x) for x in satirlar]})
-    return etiketler
+def bitmap_zpl_uret(bitmap_b64, kopya):
+    """Tarayicida cizilen 1-bit etiket resmini (koyu=1, MSB once) ZPL ^GFA komutuna cevirir."""
+    kopya = adet_dogrula(kopya)
+    try:
+        ham = base64.b64decode(bitmap_b64, validate=True)
+    except (binascii.Error, ValueError, TypeError):
+        raise ValueError("Etiket resmi okunamadı")
+    if len(ham) != BITMAP_BAYT:
+        raise ValueError("Etiket resmi beklenen boyutta değil")
+    return "\n".join([
+        "^XA", "^PW%d" % GENISLIK_NOKTA, "^LL%d" % YUKSEKLIK_NOKTA, "^LH0,0",
+        "^FO0,0^GFA,%d,%d,%d,%s^FS" % (BITMAP_BAYT, BITMAP_BAYT, SATIR_BAYT, ham.hex().upper()),
+        "^PQ%d" % kopya, "^XZ",
+    ])
 
 
-def koli_etiketi_olustur(ad_soyad, adres, telefon):
-    if not any(_temizle(x or "") for x in (ad_soyad, adres, telefon)):
-        raise ValueError("Koli etiketi için en az bir bilgi girin")
-    satirlar = _yerlestir([(ad_soyad or "", 34, 24), (adres or "", 28, 28), (telefon or "", 32, 20)])
-    return {"tur": "koli", "satirlar": satirlar}
+# ---- Etiket gorunum ayarlari (paylasimli varsayilanlar) ----
+
+TURLER = ("urun", "koli")
+BOYUTLAR = ("kucuk", "normal", "buyuk", "ozel")
+YAZI_TIPLERI = ("normal", "dar")
+HIZALAMALAR = ("sola", "orta", "iki")
+EN_AZ_PUNTO = 6
+EN_COK_PUNTO = 40
+VARSAYILAN_AYARLAR = {
+    "urun": {"yaziTipi": "normal", "boyut": "normal", "punto": None, "kalin": True, "hizalama": "orta"},
+    "koli": {"yaziTipi": "dar", "boyut": "normal", "punto": None, "kalin": False, "hizalama": "sola"},
+}
 
 
-def zpl_uret(etiket):
-    """Etiketi Zebra ZPL komutuna cevirir (UTF-8, ^CI28)."""
-    parcalar = ["^XA", "^CI28", "^PW%d" % GENISLIK_NOKTA, "^LL%d" % YUKSEKLIK_NOKTA, "^LH0,0"]
-    for s in etiket["satirlar"]:
-        parcalar.append(
-            "^FO%d,%d^A0N,%d,%d^FD%s^FS" % (KENAR, s["y"], s["yukseklik"], s["yukseklik"], _temizle(s["metin"]))
+def _tur_dogrula(tur):
+    if tur not in TURLER:
+        raise ValueError("Etiket türü 'urun' veya 'koli' olmalı")
+    return tur
+
+
+def ayar_dogrula(ayar):
+    if not isinstance(ayar, dict):
+        raise ValueError("Ayar bilgisi eksik")
+    boyut = ayar.get("boyut", "normal")
+    if boyut not in BOYUTLAR:
+        raise ValueError("Geçersiz boyut seçimi")
+    yazi_tipi = ayar.get("yaziTipi", "normal")
+    if yazi_tipi not in YAZI_TIPLERI:
+        raise ValueError("Geçersiz yazı tipi")
+    hizalama = ayar.get("hizalama", "sola")
+    if hizalama not in HIZALAMALAR:
+        raise ValueError("Geçersiz hizalama")
+    kalin = ayar.get("kalin", False)
+    if not isinstance(kalin, bool):
+        raise ValueError("Kalın ayarı açık veya kapalı olmalı")
+    punto = ayar.get("punto")
+    if punto is not None:
+        if isinstance(punto, bool) or not isinstance(punto, (int, float)) or not EN_AZ_PUNTO <= punto <= EN_COK_PUNTO:
+            raise ValueError("Punto %d ile %d arasında olmalı" % (EN_AZ_PUNTO, EN_COK_PUNTO))
+    if boyut == "ozel" and punto is None:
+        raise ValueError("Özel boyut için punto girin")
+    return {"yaziTipi": yazi_tipi, "boyut": boyut, "punto": punto, "kalin": kalin, "hizalama": hizalama}
+
+
+def ayar_getir(tur):
+    _tur_dogrula(tur)
+    with baglanti_al() as b:
+        satir = b.execute("SELECT ayar_json FROM etiket_ayarlari WHERE tur = ?", (tur,)).fetchone()
+    if satir is None:
+        return dict(VARSAYILAN_AYARLAR[tur])
+    return ayar_dogrula(json.loads(satir[0]))
+
+
+def ayar_kaydet(tur, ayar, kullanici="test"):
+    _tur_dogrula(tur)
+    temiz = ayar_dogrula(ayar)
+    with baglanti_al() as b:
+        b.execute(
+            "INSERT INTO etiket_ayarlari (tur, ayar_json, kullanici, zaman) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(tur) DO UPDATE SET ayar_json = excluded.ayar_json, "
+            "kullanici = excluded.kullanici, zaman = excluded.zaman",
+            (tur, json.dumps(temiz, ensure_ascii=False), kullanici, simdi()),
         )
-    parcalar.append("^XZ")
-    return "\n".join(parcalar)
+    return temiz
 
 
 # ---- Baski kuyrugu (dukkan bilgisayarindaki yazici koprusu icin) ----
