@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Etiket Ekranı (geliştirme)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: 'media' };</script>
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+</head>
+<body class="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100">
+  {% block content %}{% endblock %}
+  <script>
+    // Geliştirme için boş tanımlar; ana sistemde gerçekleri var.
+    if (typeof showLoading === 'undefined') { function showLoading(){} }
+    if (typeof hideLoading === 'undefined') { function hideLoading(){} }
+  </script>
+</body>
+</html>
