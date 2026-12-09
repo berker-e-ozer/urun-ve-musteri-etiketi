@@ -65,3 +65,6 @@ README.md
 - Repoya şifre, API anahtarı, jeton koyma. `.gitignore`'da `.env`, `*.db`, `config.json` olsun.
 - Kendi giriş / şifre / kullanıcı sistemini yazma; giriş ve yetki ana sistemde hazır.
 - Sorulmadan kapsam genişletme: istenmeyen özellik ekleme, istenen davranışı değiştirme.
+
+## Skill zorunluluğu
+- Her işlemde gereken skiller kullanılmadan işlem yapılmayacak. Önce işe uyan skill'i çağır, sonra işe başla.
