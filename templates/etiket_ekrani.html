@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+  .etiket-kagit { position: relative; overflow: hidden; }
+  .etiket-satir { position: absolute; white-space: nowrap; line-height: 1; font-family: Arial, Helvetica, sans-serif; }
+</style>
+
+<div id="etiket-ekrani" class="mx-auto max-w-3xl p-3 pb-24 sm:p-6">
+  <h1 class="mb-3 flex items-center gap-2 text-xl font-semibold">
+    <i class="ph ph-tag text-2xl"></i> Etiket Ekranı
+  </h1>
+
+  <div id="uyari" role="alert" class="mb-3 hidden rounded-lg border border-red-400 bg-red-50 p-3 text-red-800 dark:border-red-700 dark:bg-red-950 dark:text-red-200"></div>
+
+  <section class="mb-4 rounded-xl border border-gray-300 p-3 dark:border-gray-700">
+    <h2 class="mb-2 font-medium">1. Sipariş seç <span class="text-sm font-normal text-gray-500 dark:text-gray-400">(isteğe bağlı)</span></h2>
+    <div id="siparis-listesi" class="grid gap-2"></div>
+    <p id="secili-siparis" class="mt-2 text-sm text-gray-600 dark:text-gray-300">Sipariş seçilmedi: serbest yazı olarak basılır.</p>
+  </section>
+
+  <div class="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1 dark:bg-gray-800" role="tablist">
+    <button type="button" data-sekme="urun" class="sekme-dugme min-h-12 rounded-lg px-1 text-sm font-medium">Ürün etiketi</button>
+    <button type="button" data-sekme="koli" class="sekme-dugme min-h-12 rounded-lg px-1 text-sm font-medium">Koli etiketi</button>
+    <button type="button" data-sekme="whatsapp" class="sekme-dugme min-h-12 rounded-lg px-1 text-sm font-medium">WhatsApp'tan alıcı</button>
+  </div>
+
+  <section id="sekme-urun" class="sekme-icerik rounded-xl border border-gray-300 p-3 dark:border-gray-700">
+    <div id="kalem-listesi" class="grid gap-3"></div>
+    <button type="button" id="serbest-ekle" class="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-gray-400 px-3 text-base dark:border-gray-500">
+      <i class="ph ph-plus-circle text-xl"></i> Liste dışı ürün / serbest yazı ekle
+    </button>
+  </section>
+
+  <section id="sekme-koli" class="sekme-icerik hidden rounded-xl border border-gray-300 p-3 dark:border-gray-700">
+    <label class="mb-1 block text-sm font-medium" for="koli-ad">Ad Soyad</label>
+    <input id="koli-ad" type="text" class="mb-3 min-h-12 w-full rounded-lg border border-gray-400 bg-white p-2 text-base text-gray-900 dark:border-gray-500 dark:bg-gray-800 dark:text-gray-100">
+    <label class="mb-1 block text-sm font-medium" for="koli-adres">Adres</label>
+    <textarea id="koli-adres" rows="4" class="mb-3 w-full rounded-lg border border-gray-400 bg-white p-2 text-base text-gray-900 dark:border-gray-500 dark:bg-gray-800 dark:text-gray-100"></textarea>
+    <label class="mb-1 block text-sm font-medium" for="koli-telefon">Telefon</label>
+    <input id="koli-telefon" type="tel" inputmode="tel" class="min-h-12 w-full rounded-lg border border-gray-400 bg-white p-2 text-base text-gray-900 dark:border-gray-500 dark:bg-gray-800 dark:text-gray-100">
+  </section>
+
+  <section id="sekme-whatsapp" class="sekme-icerik hidden rounded-xl border border-gray-300 p-3 dark:border-gray-700">
+    <label class="mb-1 block text-sm font-medium" for="wa-metin">WhatsApp'tan gelen metni buraya yapıştırın</label>
+    <textarea id="wa-metin" rows="6" class="mb-3 w-full rounded-lg border border-gray-400 bg-white p-2 text-base text-gray-900 dark:border-gray-500 dark:bg-gray-800 dark:text-gray-100"></textarea>
+    <button type="button" id="wa-duzenle" class="mb-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 text-base font-medium text-white">
+      <i class="ph ph-magic-wand text-xl"></i> Düzenle
+    </button>
+    <div id="wa-sonuc" class="hidden">
+      <label class="mb-1 block text-sm font-medium" for="wa-ad">Ad Soyad</label>
+      <input id="wa-ad" type="text" class="mb-3 min-h-12 w-full rounded-lg border border-gray-400 bg-white p-2 text-base text-gray-900 dark:border-gray-500 dark:bg-gray-800 dark:text-gray-100">
+      <label class="mb-1 block text-sm font-medium" for="wa-adres">Adres</label>
+      <textarea id="wa-adres" rows="4" class="mb-3 w-full rounded-lg border border-gray-400 bg-white p-2 text-base text-gray-900 dark:border-gray-500 dark:bg-gray-800 dark:text-gray-100"></textarea>
+      <label class="mb-1 block text-sm font-medium" for="wa-telefon">Telefon</label>
+      <input id="wa-telefon" type="tel" inputmode="tel" class="mb-3 min-h-12 w-full rounded-lg border border-gray-400 bg-white p-2 text-base text-gray-900 dark:border-gray-500 dark:bg-gray-800 dark:text-gray-100">
+      <button type="button" id="wa-aktar" class="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border border-blue-600 px-3 text-base font-medium text-blue-700 dark:text-blue-300">
+        <i class="ph ph-arrow-right text-xl"></i> Koli etiketine aktar
+      </button>
+    </div>
+  </section>
+
+  <section id="onizleme-alani" class="mt-4 hidden">
+    <h2 class="mb-2 font-medium">Önizleme <span id="onizleme-adet" class="text-sm font-normal text-gray-500 dark:text-gray-400"></span></h2>
+    <div id="onizleme-listesi" class="flex flex-wrap gap-3"></div>
+  </section>
+
+  <div id="baski-durumu" class="mt-4 hidden rounded-lg border border-blue-400 bg-blue-50 p-3 text-blue-900 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-100" role="status"></div>
+  <div id="kopru-uyarisi" class="mt-2 hidden rounded-lg border border-amber-400 bg-amber-50 p-3 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"></div>
+
+  <div class="fixed inset-x-0 bottom-0 z-10 border-t border-gray-300 bg-white p-2 dark:border-gray-700 dark:bg-gray-900">
+    <div id="islem-cubugu" class="mx-auto grid max-w-3xl grid-cols-3 gap-2">
+      <button type="button" id="dugme-onizle" class="min-h-12 rounded-lg border border-gray-400 px-2 text-base font-medium">Önizle</button>
+      <button type="button" id="dugme-tarayici" class="min-h-12 rounded-lg border border-gray-400 px-2 text-base font-medium">Yazdır (tarayıcı)</button>
+      <button type="button" id="dugme-yazici" class="min-h-12 rounded-lg bg-blue-600 px-2 text-base font-medium text-white">Yazıcıya gönder</button>
+    </div>
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='etiket_ekrani.js') }}"></script>
+{% endblock %}

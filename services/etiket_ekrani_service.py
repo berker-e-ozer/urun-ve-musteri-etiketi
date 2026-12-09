@@ -207,7 +207,7 @@ def urun_etiketleri_olustur(kalemler):
         if not ad:
             raise ValueError("Ürün adı boş olamaz")
         adet = _adet_dogrula(kalem.get("adet"))
-        satirlar = _yerlestir([(ad, 38, 22), (gramaj, 64, 14)])
+        satirlar = _yerlestir([(ad, 46, 18), (gramaj, 80, 9)])
         for _ in range(adet):
             etiketler.append({"tur": "urun", "satirlar": [dict(x) for x in satirlar]})
     return etiketler
