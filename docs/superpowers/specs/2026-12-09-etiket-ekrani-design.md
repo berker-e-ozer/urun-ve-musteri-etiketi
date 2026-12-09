@@ -11,7 +11,8 @@ Depoda siparişler hazırlanırken paketlere ürün adı + gramaj elle yazılıy
 
 ## Benim varsayımlarım (onayda düzeltilebilir)
 - Sipariş biçimine yeni alanlar: `urunler[]`, `telefon`, `kargo.adres`. Mevcut alan adlarına dokunulmaz; Alp `siparisleri_getir()`'i bunlarla besler.
-- Etiket boyu bilinmiyor: varsayılan 100x50 mm, README'de tek yerden ayar sabiti (`ETIKET_GENISLIK_MM`, `ETIKET_YUKSEKLIK_MM`).
+- Etiket boyu (kullanıcı verdi): varsayılan 58x40 mm (203 dpi'de 464x320 nokta), tek yerden ayar sabiti (`ETIKET_GENISLIK_MM = 58`, `ETIKET_YUKSEKLIK_MM = 40`); sonradan değiştirilebilir. Dar etiket: satır başına ~24-28 karakter, uzun metin satıra bölünür.
+- Sipariş alan adları (`urunler`, `telefon`, `kargo.adres`) bizim tahminimiz; Alp kendi sistemine göre günceller. README'de "Alp'in güncelleyeceği yerler" listesi.
 - WhatsApp ayrıştırma kural tabanlı (regex), yapay zeka/dış servis yok. Sonuç her zaman düzenlenebilir önizleme olarak gelir.
 - Koli etiketi alıcısı: `alici` doluysa o, boşsa `musteri`.
 - Test için `unittest` (yeni kütüphane yok).
@@ -44,3 +45,39 @@ Bu tasarım onaylanınca `superpowers:writing-plans` ile adım planı → `super
 - `python -m unittest discover tests`: ayrıştırıcı (düzgün ve dağınık 5+ WhatsApp örneği), ZPL çıktısı (Türkçe karakter, adet kadar kopya), `init_schema()` iki kez çağrılınca hata vermez, SQL parametreli.
 - `python dev_run.py` ile Playwright: 390 px'te yatay kaydırma yok, açık/koyu tema, 1440 px; ürün seç → önizleme → basım isteği 200; sunucu hatasında Türkçe mesaj görünür.
 - Gerçek yazıcı denemesi Alp'in bağlantısıyla, kullanıcı tarafında.
+
+## REVİZYON 2: Telefondan basım ve yazıcı köprüsü (Windows, USB)
+
+**Problem:** ZD220'de Wi-Fi/Bluetooth yok, USB ile dükkan bilgisayarına bağlı. Telefon (iPhone/Android) USB yazıcıya doğrudan basamaz; tarayıcı yazdırma da yalnız yazıcıya bağlı bilgisayarda çalışır. Sunucu da dükkandaki USB'ye erişemez.
+
+**Çözüm: baskı kuyruğu + dükkan bilgisayarında çalışan "yazıcı köprüsü".**
+```
+Telefon/PC ekranı --"Yazıcıya gönder"--> Site (kuyruğa ZPL yazar)
+Dükkan PC'deki köprü (her 2 sn) --> siteden sıradaki işi çeker --> Windows RAW ile USB ZD220'ye basar --> siteye "basıldı/hata" der
+```
+Site dışarıdan dükkan PC'sine bağlanmaz; köprü siteye bağlanır (port açmak/NAT/VPN gerekmez).
+
+### Site tarafı (Flask modülüne eklenenler)
+- Tablolar `init_schema()` içinde: `baski_kuyrugu(id, anahtar, tur, zpl, adet, durum['bekliyor'|'basiliyor'|'basildi'|'hata'], hata_mesaji, kullanici, zaman, guncelleme)`, `kopru_durumu(id=1, son_gorulme)`.
+- `etiket_bas(zpl, anahtar, tur)` artık stub değil: kuyruğa yazar, `{"ok": True, "is_id": n}` döner (dış bağlantı değil, kendi tablomuz).
+- Köprü uçları (`/api/etiket-ekrani/kopru/...`): `POST siradaki` (işi atomik "bekliyor→basiliyor" yapıp verir; SQLite `UPDATE ... RETURNING`, 3 işçide çift basım olmaz; 60 sn'den eski "basiliyor" tekrar kuyruğa döner), `POST sonuc` (`{is_id, ok, hata}`), her çağrı `son_gorulme` günceller. Kimlik: ortam değişkeni `KOPRU_ANAHTARI` ile başlık (`X-Kopru-Anahtari`); repoda yok. Not: bu uçlar köprü için oturumsuz çalışır, Alp ana sistemin yetki katmanında bu yolu muaf tutacak (README'de).
+- Sayfa uç: `GET /api/etiket-ekrani/is/<id>` → durum; ekranda "Kuyrukta / Basılıyor / Basıldı / Hata: ..." gösterilir (polling, düz fetch). Köprü 15 sn'den uzun süredir görünmüyorsa ekranda Türkçe uyarı: "Yazıcı bilgisayarına bağlanılamıyor. Dükkandaki bilgisayarda köprü programı açık mı?" ve tarayıcı yazdırma önerilir.
+
+### Köprü programı (`yazici_koprusu/`, dükkan Windows PC'de çalışır, siteye girmez)
+- `yazici_koprusu/kopru.py`: httpx ile siteyi yoklar; `yazdir_ham(yazici_adi, zpl_bytes)` Windows `winspool.drv` (stdlib `ctypes`: OpenPrinter, StartDocPrinter datatype "RAW", WritePrinter) ile basar; **yeni kütüphane yok** (pywin32 kullanılmaz). Yazıcı fonksiyonu enjekte edilebilir, testte sahte yazıcı.
+- Ayar: `config.json` (gitignore'da): `sunucu_adresi`, `anahtar`, `yazici_adi` (varsayılan "ZDesigner ZD220-203dpi ZPL"), `yoklama_saniye`. Örnek `config.ornek.json` repoda (anahtar boş).
+- Hata olursa (yazıcı kapalı/kâğıt yok) `sonuc` ile Türkçe hata siteye gider, program çökmez, 5 sn sonra devam.
+- `yazici_koprusu/baslat.bat` + README: Python 3.12 + `pip install httpx` kurulumu, Windows başlangıcına ekleme (Görev Zamanlayıcı), Zebra ZD220 Windows sürücüsü kurulumu ve "Yazıcı adı" bulma.
+- Tarayıcı yazdırma (PC'den `window.print`) yedek olarak kalır.
+
+### Ek testler / doğrulama
+- `tests/test_kuyruk.py`: kuyruğa ekle → `siradaki` bir kez döner, ikinci çağrıda boş (çift basım yok); 60 sn zaman aşımı tekrar kuyruğa alır; `sonuc` durum günceller; yanlış/boş anahtar 401 Türkçe hata; `son_gorulme` güncellenir.
+- `tests/test_kopru.py`: sahte sunucu yanıtı + sahte yazıcı ile: iş gelir → ham ZPL baytları yazıcıya gider → `sonuc ok` gönderilir; yazıcı hata fırlatınca `sonuc ok=false` ve program devam eder.
+- Playwright: "Yazıcıya gönder" → durum "Kuyrukta" → sahte köprü işi alır → ekranda "Basıldı"; köprü kapalıyken uyarı görünür.
+- Gerçek donanım denemesi (kullanıcı): Windows PC'de köprü + ZD220, telefondan basım, ğ ş ı İ kontrolü, 58x40 etiket hizası.
+
+### Plana eklenen görevler (writing-plans planı güncellenecek)
+- Task 3'te boyut 58x40 / ZPL ^PW464 ^LL320, dar satır kırma; `etiket_bas` kuyruğa yazar.
+- Yeni **Task 4b**: kuyruk tabloları + köprü uçları + durum ucu.
+- Yeni **Task 5b**: ekranda durum gösterimi ve köprü uyarısı.
+- Yeni **Task 7**: `yazici_koprusu/` programı + testleri + Windows kurulum README'si.

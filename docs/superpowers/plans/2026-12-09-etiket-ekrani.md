@@ -21,7 +21,7 @@
 - Dış servise doğrudan bağlanma yok: `siparisleri_getir()` ve `etiket_bas(zpl)` bağlantı noktalarıdır, README'de listelenir.
 - Gerçek müşteri verisi yok (sahte veri uydurma).
 - Ekran: 390 px'te yatay kaydırma yok, giriş alanı yazısı ≥16 px, açık/koyu tema, sabit renk kodu yok (Tailwind sınıfları), daktilo yazı tipi yok, uzun işlemde düğme "⏳ ..." + tekrar basılamaz + `showLoading('...')`/`hideLoading()` (geliştirmede boş tanım), kullanıcı verisi innerHTML'e kaçırılarak.
-- Etiket boyu ayar sabiti: `ETIKET_GENISLIK_MM = 100`, `ETIKET_YUKSEKLIK_MM = 50`.
+- Etiket boyu ayar sabiti: `ETIKET_GENISLIK_MM = 58`, `ETIKET_YUKSEKLIK_MM = 40` (203 dpi → 464x320 nokta).
 
 ## Review Focus
 
@@ -70,9 +70,9 @@
 
 **Interfaces:**
 - Consumes: `basim_kaydet`.
-- Produces: `urun_etiketleri_olustur(kalemler: list[dict]) -> list[dict]` (girdi `{ad, gramaj, adet}`, çıktı adet kadar `{"tur": "urun", "satirlar": [ad, gramaj]}`; `adet` int ≥1 değilse `ValueError("Adet 1 veya daha büyük bir sayı olmalı")`), `koli_etiketi_olustur(ad_soyad: str, adres: str, telefon: str) -> dict` (`{"tur": "koli", "satirlar": [...]}`; üç alan da boşsa `ValueError("Koli etiketi için en az bir bilgi girin")`), `zpl_uret(etiket: dict) -> str` (`^XA ... ^XZ`, `^CI28`, `^PW`/`^LL` dot'a çevrilmiş (203 dpi), uzun satır kırılır, ZPL özel karakterleri `^ ~` temizlenir), `etiket_bas(zpl: str) -> dict` (stub, `{"ok": True}`).
+- Produces: `urun_etiketleri_olustur(kalemler: list[dict]) -> list[dict]` (girdi `{ad, gramaj, adet}`, çıktı adet kadar `{"tur": "urun", "satirlar": [ad, gramaj]}`; `adet` int ≥1 değilse `ValueError("Adet 1 veya daha büyük bir sayı olmalı")`), `koli_etiketi_olustur(ad_soyad: str, adres: str, telefon: str) -> dict` (`{"tur": "koli", "satirlar": [...]}`; üç alan da boşsa `ValueError("Koli etiketi için en az bir bilgi girin")`), `zpl_uret(etiket: dict) -> str` (`^XA ... ^XZ`, `^CI28`, `^PW`/`^LL` dot'a çevrilmiş (203 dpi), uzun satır kırılır, ZPL özel karakterleri `^ ~` temizlenir), `etiket_bas(zpl: str, anahtar: str, tur: str, adet: int = 1, kullanici: str = "test") -> dict` (Task 4b'de kuyruğa yazar; bu görevde yalnız imza ve `{"ok": True}`).
 
-- [ ] **Step 1: Write failing tests**: `test_adet_kadar_etiket` (adet 3 → 3 etiket), `test_gecersiz_adet` (0, -1, "x" → ValueError, Review Focus 4), `test_serbest_yazi_kalemi` (`gramaj` boş serbest satır geçerli), `test_koli_etiketi_bos`, `test_zpl_turkce_ve_ozel` (`^CI28` var, `ğşıİöüç` aynen, `^` ve `~` metinde kalmaz), `test_zpl_uzun_metin` (200 karakter adres tek `^FD` değil, satırlara bölünmüş ve `^XZ` ile biter), `test_etiket_bas_stub`.
+- [ ] **Step 1: Write failing tests**: `test_adet_kadar_etiket` (adet 3 → 3 etiket), `test_gecersiz_adet` (0, -1, "x" → ValueError, Review Focus 4), `test_serbest_yazi_kalemi` (`gramaj` boş serbest satır geçerli), `test_koli_etiketi_bos`, `test_zpl_turkce_ve_ozel` (`^CI28` var, `ğşıİöüç` aynen, `^` ve `~` metinde kalmaz), `test_zpl_uzun_metin` (200 karakter adres tek `^FD` değil, satırlara bölünmüş ve `^XZ` ile biter), `test_etiket_bas_imza`.
 - [ ] **Step 2:** Run `python -m unittest tests.test_etiket_uret -v`. Expected: FAIL.
 - [ ] **Step 3:** Implement. Satır sığdırma: karakter sınırı etiket genişliğinden türetilir; ürün adı ilk satır büyük, gramaj ikinci satır büyük, adres/telefon küçük font.
 - [ ] **Step 4:** Run same command. Expected: PASS.
@@ -94,6 +94,24 @@
 - [ ] **Step 4:** Run same command. Expected: PASS.
 - [ ] **Step 5:** Commit `etiket ekrani: rotalar`.
 
+
+### Task 4b: Baskı kuyruğu ve köprü uçları
+
+**Files:**
+- Modify: `services/etiket_ekrani_service.py`, `routes_etiket_ekrani.py`
+- Test: `tests/test_kuyruk.py`
+
+**Interfaces:**
+- Produces (servis): `kuyruga_ekle(zpl: str, anahtar: str, tur: str, adet: int, kullanici: str = "test") -> int` (is_id), `siradaki_isi_al() -> dict | None` (atomik `UPDATE ... RETURNING`, bekliyor→basiliyor; 60 sn'den eski `basiliyor` önce `bekliyor`a döner), `is_sonucu_yaz(is_id: int, ok: bool, hata: str = "") -> None`, `is_durumu(is_id: int) -> dict | None` (`{durum, hata_mesaji}`), `kopru_goruldu() -> None`, `kopru_bagli_mi(saniye: int = 15) -> bool`; `etiket_bas` artık `kuyruga_ekle` çağırır ve `{"ok": True, "is_id": n}` döner.
+- Produces (uçlar): `POST /api/etiket-ekrani/kopru/siradaki` (başlık `X-Kopru-Anahtari` == ortam `KOPRU_ANAHTARI`, yoksa/yanlışsa 401 `{"error": "Köprü anahtarı geçersiz"}`; iş yoksa `{"is": null}`), `POST /api/etiket-ekrani/kopru/sonuc` `{is_id, ok, hata}`, `GET /api/etiket-ekrani/is/<id>` → `{durum, hata_mesaji, kopru_bagli}`. `/bas` artık kuyruğa yazar ve `is_idleri` döner.
+
+- [ ] **Step 1: Write failing tests** `tests/test_kuyruk.py`: `test_siradaki_bir_kez`, `test_zaman_asimi_tekrar_kuyruga`, `test_sonuc_durumu_gunceller`, `test_yanlis_anahtar_401`, `test_kopru_goruldu_gunceller`, `test_is_durumu_yok_404`.
+- [ ] **Step 2:** Run `python -m unittest tests.test_kuyruk -v`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Tablolar `init_schema()` içinde: `baski_kuyrugu(id, anahtar, tur, zpl, adet, durum, hata_mesaji, kullanici, zaman, guncelleme)`, `kopru_durumu(id=1, son_gorulme)`. Zaman damgaları UTC ISO metin.
+- [ ] **Step 4:** Run same command. Expected: PASS. Ayrıca `tests.test_rotalar` hâlâ geçmeli.
+- [ ] **Step 5:** Commit `etiket ekrani: baski kuyrugu`.
+
+
 ### Task 5: Ekran (şablon + JS)
 
 **Files:**
@@ -101,12 +119,37 @@
 
 **Interfaces:**
 - Consumes: Task 4 API uçları.
-- Produces: sipariş listesi → sipariş seçimi → sekmeler **Ürün etiketi / Koli etiketi / WhatsApp'tan alıcı**; ürün kalemi onay kutuları + adet/ad/gramaj düzenleme + "Liste dışı / serbest yazı" satırı ekleme; koli alanları siparişten dolu (`alici` doluysa o, değilse `musteri`); WhatsApp sekmesinde "Düzenle" → alanlar doldurulur → "Koli etiketine aktar"; önizleme; "Yazdır (tarayıcı)" (`@media print`, `@page size: 100mm 50mm`) ve "Yazıcıya gönder".
+- Produces: sipariş listesi → sipariş seçimi → sekmeler **Ürün etiketi / Koli etiketi / WhatsApp'tan alıcı**; ürün kalemi onay kutuları + adet/ad/gramaj düzenleme + "Liste dışı / serbest yazı" satırı ekleme; koli alanları siparişten dolu (`alici` doluysa o, değilse `musteri`); WhatsApp sekmesinde "Düzenle" → alanlar doldurulur → "Koli etiketine aktar"; önizleme; "Yazdır (tarayıcı)" (`@media print`, `@page size: 58mm 40mm`) ve "Yazıcıya gönder".
 
 - [ ] **Step 1:** Template yalnız `{% extends "base.html" %}` ve `{% block content %}`; tüm kullanıcı verisi JS'te `escapeHtml()` ile basılır.
 - [ ] **Step 2:** JS: tek `istekGonder(url, govde)` yardımcısı; hata olursa ekranda Türkçe kırmızı uyarı (sessiz başarısızlık yok); her uzun işlemde düğme "⏳ ..." ve `disabled`, `finally` içinde geri açılır.
 - [ ] **Step 3:** Playwright betiği (scratchpad'de) `python dev_run.py` ile: 390 px'te `document.documentElement.scrollWidth <= 390`; açık ve koyu temada ekran görüntüsü; ürün seç → önizleme → "Yazıcıya gönder" 200; WhatsApp metni → alanlar dolu; sunucu 400'ünde Türkçe uyarı görünür; `<script>` içeren ad ekranda düz metin. Hepsi geçmeli.
 - [ ] **Step 4:** Commit `etiket ekrani: sayfa`.
+
+### Task 5b: Ekranda baskı durumu ve köprü uyarısı
+
+**Files:**
+- Modify: `static/etiket_ekrani.js`, `templates/etiket_ekrani.html`
+
+- [ ] **Step 1:** "Yazıcıya gönder" sonrası `GET .../is/<id>` her 2 sn yoklanır (düz fetch); durum metni Türkçe: "Kuyrukta", "Basılıyor...", "Basıldı", "Hata: <mesaj>". Basıldı/Hata'da yoklama durur.
+- [ ] **Step 2:** `kopru_bagli` false ise uyarı: "Yazıcı bilgisayarına bağlanılamıyor. Dükkandaki bilgisayarda köprü programı açık mı? İsterseniz tarayıcıdan yazdırabilirsiniz."
+- [ ] **Step 3:** Playwright (scratchpad): sahte köprü işi alıp `sonuc` gönderince ekranda "Basıldı"; köprü hiç görünmediyse uyarı çıkar; 390 px'te yatay kaydırma yok.
+- [ ] **Step 4:** Commit `etiket ekrani: baski durumu`.
+
+
+### Task 7: Yazıcı köprüsü (Windows)
+
+**Files:**
+- Create: `yazici_koprusu/kopru.py`, `yazici_koprusu/config.ornek.json`, `yazici_koprusu/baslat.bat`, `yazici_koprusu/README.md`, `tests/test_kopru.py`
+
+**Interfaces:**
+- Produces: `yazdir_ham(yazici_adi: str, veri: bytes) -> None` (Windows `winspool.drv`, `ctypes`, datatype "RAW"; yazıcı yoksa `OSError("Yazıcı bulunamadı: <ad>")`), `bir_tur(istemci, ayar: dict, yazdir=yazdir_ham) -> bool` (siradaki çağırır; iş varsa `yazdir`, sonra `sonuc` gönderir; hata olursa `sonuc ok=false` ve Türkçe mesaj; iş yoksa False), `calistir(ayar: dict) -> None` (sonsuz döngü, `yoklama_saniye`, bağlantı hatasında 5 sn bekleyip devam).
+
+- [ ] **Step 1: Write failing tests** `tests/test_kopru.py` (httpx `MockTransport`, sahte yazıcı): `test_is_gelir_zpl_yazdirilir_sonuc_ok`, `test_yazici_hata_verir_sonuc_basarisiz_ve_devam`, `test_is_yok_false`, `test_sunucu_erisilemez_calistir_cokmez`.
+- [ ] **Step 2:** Run `python -m unittest tests.test_kopru -v`. Expected: FAIL.
+- [ ] **Step 3:** Implement. `config.json` (gitignore'da) alanları: `sunucu_adresi`, `anahtar`, `yazici_adi` (varsayılan `"ZDesigner ZD220-203dpi ZPL"`), `yoklama_saniye` (2). ZPL UTF-8 bayt olarak gönderilir. `yazdir_ham` Windows dışında anlaşılır Türkçe hata verir (testte kullanılmaz).
+- [ ] **Step 4:** Run same command. Expected: PASS.
+- [ ] **Step 5:** README: Python 3.12 + `pip install httpx`, Zebra ZD220 Windows sürücüsü, yazıcı adını bulma, `config.json` doldurma, Görev Zamanlayıcı ile oturum açılışında `baslat.bat`. Commit `etiket ekrani: yazici kopruzu`.
 
 ### Task 6: README ve son doğrulama
 
