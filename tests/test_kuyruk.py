@@ -56,6 +56,26 @@ class KuyrukTesti(unittest.TestCase):
         d = s.is_durumu(is2)
         self.assertEqual((d["durum"], d["hata_mesaji"]), ("hata", "Kağıt bitti"))
 
+    def test_es_zamanli_iscilerde_cift_basim_yok(self):
+        import threading
+        for i in range(30):
+            s.kuyruga_ekle("Z%d" % i, "k", "urun", 1)
+        alinanlar, kilit = [], threading.Lock()
+
+        def isci():
+            while True:
+                is_ = s.siradaki_isi_al()
+                if is_ is None:
+                    return
+                with kilit:
+                    alinanlar.append(is_["id"])
+
+        kolar = [threading.Thread(target=isci) for _ in range(4)]
+        [k.start() for k in kolar]
+        [k.join() for k in kolar]
+        self.assertEqual(len(alinanlar), 30)
+        self.assertEqual(len(set(alinanlar)), 30)
+
     def test_yanlis_anahtar_401(self):
         for baslik in ({}, {"X-Kopru-Anahtari": "yanlis"}):
             r = self.istemci.post("/api/etiket-ekrani/kopru/siradaki", headers=baslik)
